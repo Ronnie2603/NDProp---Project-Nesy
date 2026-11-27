@@ -12,7 +12,8 @@ data/
 benchmarks/
 
 # Experiment outputs
-runs/
+#runs/
+manifest.json
 runs_nesy/
 baselines/
 pre/
