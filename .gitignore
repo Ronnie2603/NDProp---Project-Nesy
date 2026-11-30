@@ -15,7 +15,7 @@ benchmarks/
 #runs/
 manifest.json
 runs_nesy/
-baselines/
+#baselines/
 pre/
 
 # Local checkpoints and pretrained weights

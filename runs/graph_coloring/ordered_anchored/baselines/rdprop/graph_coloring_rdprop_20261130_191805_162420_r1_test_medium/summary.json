@@ -1,0 +1,6 @@
+{
+  "successes": 8,
+  "total": 100,
+  "accuracy": 8.0,
+  "output_dir": "/home/cryptid/Projects/NDProp/runs/graph_coloring/ordered_anchored/baselines/rdprop/graph_coloring_rdprop_20261130_191805_162420_r1_test_medium"
+}
