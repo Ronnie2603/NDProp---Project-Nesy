@@ -1,0 +1,5 @@
+Best Model Summary
+- Best accuracy: 2.00%
+- Best epoch: 887
+- Checkpoint: best.pt
+- Metrics logfile: metrics.csv
