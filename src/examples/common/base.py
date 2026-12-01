@@ -48,4 +48,5 @@ def gnn_from_args(args: argparse.Namespace) -> NDProp:
         use_convergence=not args.disable_convergence,
         convergence_tol=args.convergence_tol,
         decision_normalization=getattr(args, "decision_normalization", "none"),
+        decision_controller=getattr(args, "decision_controller", "gnn"),
     )

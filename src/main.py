@@ -80,6 +80,12 @@ def parse_args() -> argparse.Namespace:
         help="Hidden dimension for the decision controller.",
     )
     parser.add_argument(
+        "--decision-controller",
+        choices=["gnn", "rnn"],
+        default="gnn",
+        help="Use graph message passing (default) or the original GRU.",
+    )
+    parser.add_argument(
         "--logical-dimension",
         type=int,
         default=1,
@@ -320,6 +326,7 @@ def main() -> None:
         use_convergence=not args.disable_convergence,
         convergence_tol=args.convergence_tol,
         decision_normalization=args.decision_normalization,
+        decision_controller=args.decision_controller,
     ).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
 

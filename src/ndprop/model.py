@@ -7,8 +7,11 @@ import torch.nn as nn
 from torch import Tensor
 from torch_scatter import scatter_add
 
+from .decision import GraphDecision, Relation
+
 TNorm = Literal["product", "lukasiewicz", "godel"]
 DecisionNormalization = Literal["none", "program"]
+DecisionController = Literal["gnn", "rnn"]
 
 
 def _clamp01(x: Tensor) -> Tensor:
@@ -18,13 +21,11 @@ def _clamp01(x: Tensor) -> Tensor:
 class NDProp(nn.Module):
     """Continuous relaxation of decision-based partial update semantics.
 
-    Each atom keeps (tau, phi) in [0,1]. Propagation is deterministic: K add-only
-    steps that relax the completion fixpoint with tau <- tau oplus u and
-    phi <- phi oplus w (w aggregates failure of all rule bodies). A separate
-    decision controller (RNN_dec) maintains state s^t across outer iterations,
-    produces logits over atoms, and a masked sigmoid biases toward undecided
-    atoms m = (1 - tau) otimes (1 - phi). Phi is increased by m odot pi; final
-    belief is p = 0.5 * (tau + (1 - phi)).
+    Each atom keeps (tau, phi) in [0,1]. The graph controller uses the current
+    degrees and atom state to score decisions, exchanging messages through the
+    positive bodies, negative bodies, and heads of rules. The scores pass through
+    a sigmoid and are masked by undecidedness m = (1 - tau) otimes (1 - phi).
+    Propagation computes rule support and the final belief is p = 0.5 * (tau + (1 - phi)).
     """
 
     def __init__(
@@ -41,6 +42,7 @@ class NDProp(nn.Module):
         convergence_tol: float = 0,
         weak_negation_falsity: bool = False,
         decision_normalization: DecisionNormalization = "none",
+        decision_controller: DecisionController = "gnn",
     ) -> None:
         super().__init__()
         if num_iters < 1:
@@ -55,6 +57,8 @@ class NDProp(nn.Module):
             raise ValueError("convergence_tol must be non-negative")
         if decision_normalization not in {"none", "program"}:
             raise ValueError("decision_normalization must be 'none' or 'program'")
+        if decision_controller not in {"gnn", "rnn"}:
+            raise ValueError("decision_controller must be 'gnn' or 'rnn'")
 
         self.num_iters = num_iters
         self.tnorm = tnorm
@@ -67,8 +71,12 @@ class NDProp(nn.Module):
         self.convergence_tol = convergence_tol
         self.weak_negation_falsity = weak_negation_falsity
         self.decision_normalization = decision_normalization
+        self.decision_controller = decision_controller
 
-        self.decision_rnn = nn.GRU(input_size=3, hidden_size=hidden_dim, batch_first=False)
+        if decision_controller == "gnn":
+            self.decision_gnn = GraphDecision(hidden_dim)
+        else:
+            self.decision_rnn = nn.GRU(input_size=3, hidden_size=hidden_dim, batch_first=False)
         self.decision_head = nn.Linear(hidden_dim, 1)
 
     def _combine_tnorm(self, a: Tensor, b: Tensor, tnorm: str) -> Tensor:
@@ -433,15 +441,16 @@ class NDProp(nn.Module):
         phi: Tensor,
         m: Tensor,
         hidden: Tensor,
+        relations: Optional[tuple[Relation, ...]],
         atom_ptr: Optional[Tensor] = None,
     ) -> Tuple[Tensor, Tensor]:
         stacked = torch.stack([tau, phi, m], dim=-1)
-        flat = stacked.view(-1, 3)
-        rnn_in = flat.unsqueeze(0)
-        rnn_out, next_hidden = self.decision_rnn(rnn_in, hidden)
-        rnn_flat = rnn_out.squeeze(0)
-        logits = self.decision_head(rnn_flat)
-        logits = logits.view(tau.size(0), self.logical_dimension)
+        if relations is None:
+            out, next_hidden = self.decision_rnn(stacked.view(1, -1, 3), hidden)
+        else:
+            next_hidden = self.decision_gnn(stacked, hidden, relations)
+            out = next_hidden
+        logits = self.decision_head(out).view_as(tau)
         logits = self._normalize_decision_logits(logits, atom_ptr)
         return logits, next_hidden
 
@@ -534,19 +543,31 @@ class NDProp(nn.Module):
             ):
                 raise ValueError("initial_hidden must be shaped [1, num_slots, hidden_dim].")
             controller_state = initial_hidden.to(device=tau.device, dtype=tau.dtype)
-            if controller_state.size(1) == num_atoms:
-                controller_state = controller_state.repeat(1, self.logical_dimension, 1)
+            if controller_state.size(1) == num_atoms and self.logical_dimension > 1:
+                if self.decision_controller == "gnn":
+                    controller_state = controller_state.repeat_interleave(self.logical_dimension, dim=1)
+                else:
+                    controller_state = controller_state.repeat(1, self.logical_dimension, 1)
             if controller_state.size(1) != num_atoms * self.logical_dimension:
                 raise ValueError(
                     "initial_hidden slot count must equal num_atoms "
                     "or num_atoms * logical_dimension."
                 )
         else:
+            # Independent random states let the controller make different choices for symmetric atoms.
             controller_state = torch.rand(
                 1,
                 num_atoms * self.logical_dimension,
                 self.hidden_dim,
                 device=tau.device,
+                dtype=tau.dtype,
+            )
+
+        relations = None
+        if self.decision_controller == "gnn":
+            controller_state = controller_state.reshape(num_atoms, self.logical_dimension, self.hidden_dim)
+            relations = self.decision_gnn.prepare_relations(
+                edge_pos, edge_neg, head_edge, num_atoms, num_rules, tau
             )
 
         prev_tau: Optional[Tensor] = None
@@ -601,6 +622,7 @@ class NDProp(nn.Module):
                 phi,
                 m,
                 controller_state,
+                relations,
                 atom_ptr=atom_ptr,
             )
             masked_logits = logits
