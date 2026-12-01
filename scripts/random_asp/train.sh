@@ -43,7 +43,7 @@ Optimization and model:
       --model-iters N        Decision-propagation iterations (default: ${MODEL_ITERS})
       --atom-hidden N        Decision controller hidden size (default: ${ATOM_HIDDEN})
       --decision-controller NAME
-                             gnn or rnn (default: ${DECISION_CONTROLLER})
+                             gnn, gnn-rnn or rnn (default: ${DECISION_CONTROLLER})
       --logical-dimension N  Logical feature channels (default: ${LOGICAL_DIMENSION})
       --tnorm NAME           product|lukasiewicz|godel (default: ${TNORM})
       --tnorm-wfs NAME       product|lukasiewicz|godel (default: ${TNORM_WFS})
@@ -69,7 +69,7 @@ while [[ $# -gt 0 ]]; do
     --batch-size) BATCH_SIZE="$2"; shift 2 ;;
     --model-iters) MODEL_ITERS="$2"; shift 2 ;;
     --atom-hidden) ATOM_HIDDEN="$2"; shift 2 ;;
-    --decision-controller) DECISION_CONTROLLER="$2"; shift 2 ;;
+    --decision-controller|--controller) DECISION_CONTROLLER="$2"; shift 2 ;;
     --logical-dimension) LOGICAL_DIMENSION="$2"; shift 2 ;;
     --tnorm) TNORM="$2"; shift 2 ;;
     --tnorm-wfs) TNORM_WFS="$2"; shift 2 ;;

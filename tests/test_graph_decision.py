@@ -107,6 +107,42 @@ class GraphDecisionTests(unittest.TestCase):
         for layer in (model.decision_gnn.atom_to_rule, model.decision_gnn.rule_to_atom):
             self.assertGreater(layer.weight.grad.abs().sum().item(), 0)
 
+    def test_hybrid_carries_each_slots_gru_state_between_decisions(self):
+        torch.manual_seed(7)
+        model = NDProp(
+            controller="gnn-rnn", num_iters=3, hidden_dim=8, logical_dimension=2,
+            tnorm="godel", use_convergence=False,
+        )
+        encoder = GraphDecision(8)
+        hybrid = model.decision_gnn
+        encoder.load_state_dict({key: hybrid.state_dict()[key] for key in encoder.state_dict()})
+        initial = torch.rand(1, 4, 8, requires_grad=True)
+        steps = []
+        with hybrid.register_forward_hook(lambda _, inputs, out: steps.append((inputs, out))):
+            probs, debug = model(
+                torch.zeros(2), EMPTY_EDGES, torch.tensor([[1, 0], [0, 1]]),
+                torch.arange(2).repeat(2, 1), 2, 2, initial_hidden=initial, return_debug=True,
+            )
+
+        self.assertEqual(len(steps), 3)
+        with torch.no_grad():
+            state = initial.reshape(2, 2, 8)
+            for (features, previous, relations), output in steps:
+                torch.testing.assert_close(previous, state)
+                messages = encoder(features, state, relations)
+                # Reference calculation advances each atom and logical channel separately.
+                state = torch.stack([
+                    hybrid.gru(message, slot)
+                    for message, slot in zip(messages.flatten(0, 1), state.flatten(0, 1))
+                ]).reshape_as(previous)
+                torch.testing.assert_close(output, state)
+            torch.testing.assert_close(debug["decision_logits"], model.decision_head(state).squeeze(-1))
+
+        probs[0].backward()
+        for weight in (hybrid.atom_to_rule.weight, hybrid.rule_to_atom.weight,
+                       hybrid.gru.weight_ih, hybrid.gru.weight_hh, initial):
+            self.assertGreater(weight.grad.abs().sum().item(), 0)
+
     def test_binary_decision_with_converged_propagation_yields_a_stable_model(self):
         model = NDProp(num_iters=1, hidden_dim=4, tnorm="godel")
         neg = torch.tensor([[1, 0], [0, 1]])

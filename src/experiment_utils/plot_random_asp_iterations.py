@@ -15,6 +15,7 @@ def main() -> None:
     parser.add_argument("plot_path", type=Path)
     parser.add_argument("--label", action="append", required=True)
     parser.add_argument("--manifest", action="append", type=Path, required=True)
+    parser.add_argument("--title", default="NDProp random ASP accuracy vs. iteration")
     args = parser.parse_args()
 
     if len(args.label) != len(args.manifest):
@@ -40,7 +41,7 @@ def main() -> None:
     ax.set_ylim(0, 1.05)
     ax.set_xlabel("Iteration")
     ax.set_ylabel("Exact-match accuracy")
-    ax.set_title("NDProp random ASP accuracy vs. iteration")
+    ax.set_title(args.title)
     ax.grid(True, axis="y", alpha=0.3)
     ax.legend(fontsize=9, loc="lower right")
     fig.tight_layout()

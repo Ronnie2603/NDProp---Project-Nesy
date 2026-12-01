@@ -95,6 +95,13 @@ bash scripts/random_asp/main.sh train --family n2l --difficulty medium --device 
 bash scripts/random_asp/main.sh train --family 3lp --difficulty medium --device cuda:0
 ```
 
+Select the decision module with `--decision-controller` or `--controller`.
+The default `gnn` exchanges messages between atoms and rules through positive
+bodies, negative bodies and heads. With `gnn-rnn`, each atom and logical channel
+feeds its graph embedding and previous state to a GRU cell at every decision
+step. Use `rnn` for the original per-atom GRU baseline. All three use the same
+fuzzy propagation.
+
 The training defaults follow the paper setup: 1000 epochs, 10 training
 iterations, hidden dimension 32, logical dimension 32, learning rate `1e-3`,
 Godel t-norm, and validation on `val_<difficulty>`.

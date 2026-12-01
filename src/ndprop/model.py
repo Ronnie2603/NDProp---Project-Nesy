@@ -7,11 +7,12 @@ import torch.nn as nn
 from torch import Tensor
 from torch_scatter import scatter_add
 
-from .decision import GraphDecision, Relation
+from .decision import GraphDecision, RecurrentGraphDecision, Relation
 
 TNorm = Literal["product", "lukasiewicz", "godel"]
 DecisionNormalization = Literal["none", "program"]
-DecisionController = Literal["gnn", "rnn"]
+DecisionController = Literal["rnn", "gnn", "gnn-rnn"]
+CONTROLLERS = ("rnn", "gnn", "gnn-rnn")
 
 
 def _clamp01(x: Tensor) -> Tensor:
@@ -21,11 +22,10 @@ def _clamp01(x: Tensor) -> Tensor:
 class NDProp(nn.Module):
     """Continuous relaxation of decision-based partial update semantics.
 
-    Each atom keeps (tau, phi) in [0,1]. The graph controller uses the current
-    degrees and atom state to score decisions, exchanging messages through the
-    positive bodies, negative bodies, and heads of rules. The scores pass through
-    a sigmoid and are masked by undecidedness m = (1 - tau) otimes (1 - phi).
-    Propagation computes rule support and the final belief is p = 0.5 * (tau + (1 - phi)).
+    Each atom keeps (tau, phi) in [0,1]. The controller produces a logit for
+    each atom and logical channel. Its sigmoid is weighted by undecidedness
+    m = (1 - tau) otimes (1 - phi) before updating phi. Fuzzy propagation
+    computes rule support and the final belief is p = 0.5 * (tau + (1 - phi)).
     """
 
     def __init__(
@@ -42,7 +42,8 @@ class NDProp(nn.Module):
         convergence_tol: float = 0,
         weak_negation_falsity: bool = False,
         decision_normalization: DecisionNormalization = "none",
-        decision_controller: DecisionController = "gnn",
+        controller: Optional[DecisionController] = None,
+        decision_controller: Optional[DecisionController] = None,
     ) -> None:
         super().__init__()
         if num_iters < 1:
@@ -57,8 +58,12 @@ class NDProp(nn.Module):
             raise ValueError("convergence_tol must be non-negative")
         if decision_normalization not in {"none", "program"}:
             raise ValueError("decision_normalization must be 'none' or 'program'")
-        if decision_controller not in {"gnn", "rnn"}:
-            raise ValueError("decision_controller must be 'gnn' or 'rnn'")
+        if controller is None:
+            controller = "gnn" if decision_controller is None else decision_controller
+        elif decision_controller is not None and decision_controller != controller:
+            raise ValueError("controller and decision_controller must select the same architecture")
+        if controller not in CONTROLLERS:
+            raise ValueError(f"Unsupported decision controller '{controller}'")
 
         self.num_iters = num_iters
         self.tnorm = tnorm
@@ -71,13 +76,19 @@ class NDProp(nn.Module):
         self.convergence_tol = convergence_tol
         self.weak_negation_falsity = weak_negation_falsity
         self.decision_normalization = decision_normalization
-        self.decision_controller = decision_controller
 
-        if decision_controller == "gnn":
+        self.controller = controller
+        if controller == "rnn":
+            self.decision_rnn = nn.GRU(input_size=3, hidden_size=hidden_dim)
+        elif controller == "gnn":
             self.decision_gnn = GraphDecision(hidden_dim)
         else:
-            self.decision_rnn = nn.GRU(input_size=3, hidden_size=hidden_dim, batch_first=False)
+            self.decision_gnn = RecurrentGraphDecision(hidden_dim)
         self.decision_head = nn.Linear(hidden_dim, 1)
+
+    @property
+    def decision_controller(self) -> DecisionController:
+        return self.controller
 
     def _combine_tnorm(self, a: Tensor, b: Tensor, tnorm: str) -> Tensor:
         if a.dim() == 1:
@@ -440,19 +451,19 @@ class NDProp(nn.Module):
         tau: Tensor,
         phi: Tensor,
         m: Tensor,
-        hidden: Tensor,
+        state: Tensor,
         relations: Optional[tuple[Relation, ...]],
         atom_ptr: Optional[Tensor] = None,
     ) -> Tuple[Tensor, Tensor]:
-        stacked = torch.stack([tau, phi, m], dim=-1)
+        features = torch.stack([tau, phi, m], dim=-1)
         if relations is None:
-            out, next_hidden = self.decision_rnn(stacked.view(1, -1, 3), hidden)
+            out, state = self.decision_rnn(features.view(1, -1, 3), state)
         else:
-            next_hidden = self.decision_gnn(stacked, hidden, relations)
-            out = next_hidden
+            state = self.decision_gnn(features, state, relations)
+            out = state
         logits = self.decision_head(out).view_as(tau)
         logits = self._normalize_decision_logits(logits, atom_ptr)
-        return logits, next_hidden
+        return logits, state
 
     def forward(
         self,
@@ -544,17 +555,17 @@ class NDProp(nn.Module):
                 raise ValueError("initial_hidden must be shaped [1, num_slots, hidden_dim].")
             controller_state = initial_hidden.to(device=tau.device, dtype=tau.dtype)
             if controller_state.size(1) == num_atoms and self.logical_dimension > 1:
-                if self.decision_controller == "gnn":
-                    controller_state = controller_state.repeat_interleave(self.logical_dimension, dim=1)
-                else:
+                if self.controller == "rnn":
+                    # Preserve the original ordering for existing callers.
                     controller_state = controller_state.repeat(1, self.logical_dimension, 1)
+                else:
+                    controller_state = controller_state.repeat_interleave(self.logical_dimension, dim=1)
             if controller_state.size(1) != num_atoms * self.logical_dimension:
                 raise ValueError(
                     "initial_hidden slot count must equal num_atoms "
                     "or num_atoms * logical_dimension."
                 )
         else:
-            # Independent random states let the controller make different choices for symmetric atoms.
             controller_state = torch.rand(
                 1,
                 num_atoms * self.logical_dimension,
@@ -564,7 +575,7 @@ class NDProp(nn.Module):
             )
 
         relations = None
-        if self.decision_controller == "gnn":
+        if self.controller != "rnn":
             controller_state = controller_state.reshape(num_atoms, self.logical_dimension, self.hidden_dim)
             relations = self.decision_gnn.prepare_relations(
                 edge_pos, edge_neg, head_edge, num_atoms, num_rules, tau

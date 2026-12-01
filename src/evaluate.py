@@ -36,6 +36,8 @@ def load_checkpoint(run_dir: Path, device: torch.device) -> dict:
 
 def instantiate_model(config: dict, device: torch.device):
     model_config = {
+        # Older GNN runs used decision_controller; pre-GNN runs stored neither key.
+        "controller": config.get("controller", config.get("decision_controller", "rnn")),
         "num_iters": config.get("model_iters", 50),
         "tnorm": config.get("tnorm", "product"),
         "tnorm_wfs": config.get("tnorm_wfs"),
@@ -44,8 +46,6 @@ def instantiate_model(config: dict, device: torch.device):
         "use_convergence": not config.get("disable_convergence", False),
         "convergence_tol": config.get("convergence_tol", 1e-4),
         "decision_normalization": config.get("decision_normalization", "none"),
-        # Checkpoints predating the architecture option were trained with the GRU.
-        "decision_controller": config.get("decision_controller", "rnn"),
     }
     print(json.dumps(model_config, indent=2))
     return NDProp(**model_config).to(device)

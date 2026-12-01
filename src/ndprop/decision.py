@@ -77,3 +77,19 @@ class GraphDecision(nn.Module):
             for relation, messages in zip(relations, rule_messages)
         ]
         return torch.tanh(self.atom_update(torch.cat([atoms, *atom_inputs], dim=-1)))
+
+
+class RecurrentGraphDecision(GraphDecision):
+    """Use graph messages to update each atom/channel's temporal state."""
+
+    def __init__(self, hidden_dim: int) -> None:
+        super().__init__(hidden_dim)
+        self.gru = nn.GRUCell(hidden_dim, hidden_dim)
+
+    def forward(
+        self, features: Tensor, hidden: Tensor, relations: tuple[Relation, ...]
+    ) -> Tensor:
+        messages = super().forward(features, hidden, relations)
+        # Atom/channel pairs form the batch. One outer decision is one GRU step.
+        next_hidden = self.gru(messages.flatten(0, 1), hidden.flatten(0, 1))
+        return next_hidden.reshape_as(hidden)

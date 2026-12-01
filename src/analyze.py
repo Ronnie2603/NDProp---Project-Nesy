@@ -36,6 +36,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--threshold", type=float, default=0.5, help="Decision threshold for atom activation.")
     parser.add_argument("--device", type=str, default="cpu", help="Torch device (cpu, cuda:0, etc.).")
+    parser.add_argument("--seed", type=int, help="Seed for decision-state initialization during analysis.")
     parser.add_argument(
         "--clingo-path",
         type=str,
@@ -447,6 +448,8 @@ def main() -> None:
     model.load_state_dict(checkpoint["model_state"])
     model.use_convergence = False
     model.eval()
+    if args.seed is not None:
+        torch.manual_seed(args.seed)
 
     cases = ensure_cases(args.cases_dir)
     timestamp = args.timestamp or datetime.now().strftime("analysis_%Y%m%d_%H%M%S")
@@ -490,9 +493,12 @@ def main() -> None:
         json.dump(
             {
                 "cases": manifest,
+                "cases_dir": str(args.cases_dir.resolve()),
                 "threshold": args.threshold,
                 "model_iters": int(model.num_iters),
                 "config_model_iters": config.get("model_iters"),
+                "controller": model.controller,
+                "seed": args.seed,
             },
             handle,
             indent=2,

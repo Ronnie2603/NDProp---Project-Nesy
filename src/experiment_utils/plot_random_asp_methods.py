@@ -195,9 +195,17 @@ def method_style(method: str, method_idx: int) -> Dict[str, object]:
             "NDProp train medium": "#2171b5",
             "NDProp train hard": "#08306b",
         }
+        controller_colors = {
+            "NDProp-RNN": "#2171b5",
+            "NDProp-RNN (archived)": "#577590",
+            "NDProp-GNN": "#238b8e",
+            "NDProp-GNN-RNN": "#d34f72",
+        }
+        controller, _, difficulty = method.partition(" train ")
         return {
-            "color": ndprop_colors.get(method, "#2171b5"),
-            "hatch": "//",
+            "color": ndprop_colors.get(method, controller_colors.get(controller, "#2171b5")),
+            "hatch": {"easy": "//", "medium": "\\\\", "hard": "++"}.get(difficulty, "//")
+            if controller != "NDProp" else "//",
             "edgecolor": "#1f4e79",
             "linewidth": 0.8,
             "alpha": 0.9,
@@ -237,7 +245,9 @@ def pretty_method(method: str) -> str:
     return PRETTY_METHODS.get(method, method)
 
 
-def plot(plot_path: Path, family: str, series: Dict[str, Dict[str, Optional[float]]]) -> None:
+def plot(
+    plot_path: Path, family: str, series: Dict[str, Dict[str, Optional[float]]], *, title: Optional[str] = None
+) -> None:
     methods = list(series.keys())
     x_positions = list(range(len(DIFFICULTIES)))
     group_width = 0.84
@@ -298,7 +308,7 @@ def plot(plot_path: Path, family: str, series: Dict[str, Dict[str, Optional[floa
     ax.set_ylim(0, 1.08)
     ax.set_xlabel("Test difficulty")
     ax.set_ylabel("Accuracy")
-    ax.set_title(f"Random ASP comparison ({PRETTY_FAMILIES.get(family, family)})")
+    ax.set_title(title or f"Random ASP comparison ({PRETTY_FAMILIES.get(family, family)})")
     ax.yaxis.set_major_formatter(ticker.PercentFormatter(1.0))
     ax.grid(axis="y", alpha=0.25)
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=min(3, len(methods)))

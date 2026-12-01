@@ -24,6 +24,7 @@ except Exception:  # pragma: no cover - optional dependency
 
 from examples.common import NeSyTask, RandomDigitTupleDataset, default_transform, move_batch
 from examples.registry import TASKS
+from ndprop.model import CONTROLLERS
 from nesy.logging_utils import prepare_run_directory, setup_logging
 
 LOGGER = logging.getLogger("nesy")
@@ -238,12 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--disable-convergence", action="store_true", help="Disable early stopping based on convergence.")
     parser.add_argument("--logical-dimension", type=int, default=1, help="Logical feature channels per atom.")
     parser.add_argument("--hidden-dim", type=int, default=64, help="Hidden dimension of the decision controller.")
-    parser.add_argument(
-        "--decision-controller",
-        choices=["gnn", "rnn"],
-        default="gnn",
-        help="Use graph message passing (default) or the original GRU.",
-    )
+    parser.add_argument("--controller", "--decision-controller", choices=CONTROLLERS, default="gnn")
     parser.add_argument(
         "--decision-normalization",
         choices=["none", "program"],
