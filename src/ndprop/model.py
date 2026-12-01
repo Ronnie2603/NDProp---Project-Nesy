@@ -7,8 +7,13 @@ import torch.nn as nn
 from torch import Tensor
 from torch_scatter import scatter_add
 
+from .graph_controller import GraphDecisionEncoder, mean_adjacency
+
 TNorm = Literal["product", "lukasiewicz", "godel"]
 DecisionNormalization = Literal["none", "program"]
+DecisionController = Literal["rnn", "lstm", "gnn", "gnn-rnn"]
+CONTROLLERS = ("rnn", "lstm", "gnn", "gnn-rnn")
+ControllerState = Tensor | tuple[Tensor, Tensor]
 
 
 def _clamp01(x: Tensor) -> Tensor:
@@ -21,10 +26,9 @@ class NDProp(nn.Module):
     Each atom keeps (tau, phi) in [0,1]. Propagation is deterministic: K add-only
     steps that relax the completion fixpoint with tau <- tau oplus u and
     phi <- phi oplus w (w aggregates failure of all rule bodies). A separate
-    decision controller (RNN_dec) maintains state s^t across outer iterations,
-    produces logits over atoms, and a masked sigmoid biases toward undecided
-    atoms m = (1 - tau) otimes (1 - phi). Phi is increased by m odot pi; final
-    belief is p = 0.5 * (tau + (1 - phi)).
+    decision controller produces logits over atoms, and a masked sigmoid
+    biases toward undecided atoms m = (1 - tau) otimes (1 - phi).
+    Phi is increased by m odot pi; final belief is p = 0.5 * (tau + (1 - phi)).
     """
 
     def __init__(
@@ -41,6 +45,7 @@ class NDProp(nn.Module):
         convergence_tol: float = 0,
         weak_negation_falsity: bool = False,
         decision_normalization: DecisionNormalization = "none",
+        controller: DecisionController = "rnn",
     ) -> None:
         super().__init__()
         if num_iters < 1:
@@ -55,6 +60,8 @@ class NDProp(nn.Module):
             raise ValueError("convergence_tol must be non-negative")
         if decision_normalization not in {"none", "program"}:
             raise ValueError("decision_normalization must be 'none' or 'program'")
+        if controller not in CONTROLLERS:
+            raise ValueError(f"Unsupported decision controller '{controller}'")
 
         self.num_iters = num_iters
         self.tnorm = tnorm
@@ -68,7 +75,14 @@ class NDProp(nn.Module):
         self.weak_negation_falsity = weak_negation_falsity
         self.decision_normalization = decision_normalization
 
-        self.decision_rnn = nn.GRU(input_size=3, hidden_size=hidden_dim, batch_first=False)
+        self.controller = controller
+        if controller in {"gnn", "gnn-rnn"}:
+            self.decision_gnn = GraphDecisionEncoder(hidden_dim)
+        if controller == "lstm":
+            self.decision_rnn = nn.LSTM(input_size=3, hidden_size=hidden_dim)
+        elif controller != "gnn":
+            input_size = hidden_dim if controller == "gnn-rnn" else 3
+            self.decision_rnn = nn.GRU(input_size=input_size, hidden_size=hidden_dim)
         self.decision_head = nn.Linear(hidden_dim, 1)
 
     def _combine_tnorm(self, a: Tensor, b: Tensor, tnorm: str) -> Tensor:
@@ -432,18 +446,22 @@ class NDProp(nn.Module):
         tau: Tensor,
         phi: Tensor,
         m: Tensor,
-        hidden: Tensor,
+        state: ControllerState,
+        graph: tuple[Tensor, Tensor, Tensor] | None,
         atom_ptr: Optional[Tensor] = None,
-    ) -> Tuple[Tensor, Tensor]:
-        stacked = torch.stack([tau, phi, m], dim=-1)
-        flat = stacked.view(-1, 3)
-        rnn_in = flat.unsqueeze(0)
-        rnn_out, next_hidden = self.decision_rnn(rnn_in, hidden)
-        rnn_flat = rnn_out.squeeze(0)
-        logits = self.decision_head(rnn_flat)
+    ) -> Tuple[Tensor, ControllerState]:
+        features = torch.stack([tau, phi, m], dim=-1)
+        if graph is not None:
+            # The feed-forward GNN uses a fixed random seed per atom and logical
+            # dimension to break symmetries, as the recurrent variants do at t=0.
+            atom_seed = state if self.controller == "gnn" else None
+            features = self.decision_gnn(features, graph, atom_seed)
+        if self.controller != "gnn":
+            features, state = self.decision_rnn(features.flatten(0, 1).unsqueeze(0), state)
+        logits = self.decision_head(features)
         logits = logits.view(tau.size(0), self.logical_dimension)
         logits = self._normalize_decision_logits(logits, atom_ptr)
-        return logits, next_hidden
+        return logits, state
 
     def forward(
         self,
@@ -535,7 +553,11 @@ class NDProp(nn.Module):
                 raise ValueError("initial_hidden must be shaped [1, num_slots, hidden_dim].")
             controller_state = initial_hidden.to(device=tau.device, dtype=tau.dtype)
             if controller_state.size(1) == num_atoms:
-                controller_state = controller_state.repeat(1, self.logical_dimension, 1)
+                if self.controller == "rnn":
+                    # Preserve the original ordering for existing callers.
+                    controller_state = controller_state.repeat(1, self.logical_dimension, 1)
+                else:
+                    controller_state = controller_state.repeat_interleave(self.logical_dimension, dim=1)
             if controller_state.size(1) != num_atoms * self.logical_dimension:
                 raise ValueError(
                     "initial_hidden slot count must equal num_atoms "
@@ -547,6 +569,18 @@ class NDProp(nn.Module):
                 num_atoms * self.logical_dimension,
                 self.hidden_dim,
                 device=tau.device,
+                dtype=tau.dtype,
+            )
+
+        if self.controller == "lstm":
+            controller_state = (controller_state, torch.zeros_like(controller_state))
+
+        graph = None
+        if self.controller in {"gnn", "gnn-rnn"}:
+            graph = (
+                mean_adjacency(edge_pos, num_atoms, num_rules, tau),
+                mean_adjacency(edge_neg, num_atoms, num_rules, tau),
+                mean_adjacency(head_edge, num_rules, num_atoms, tau),
             )
 
         prev_tau: Optional[Tensor] = None
@@ -601,6 +635,7 @@ class NDProp(nn.Module):
                 phi,
                 m,
                 controller_state,
+                graph,
                 atom_ptr=atom_ptr,
             )
             masked_logits = logits

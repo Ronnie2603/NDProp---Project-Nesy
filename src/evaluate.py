@@ -35,17 +35,8 @@ def load_checkpoint(run_dir: Path, device: torch.device) -> dict:
 
 
 def instantiate_model(config: dict, device: torch.device):
-    model = NDProp(
-        num_iters=config.get("model_iters", 50),
-        tnorm=config.get("tnorm", "product"),
-        tnorm_wfs=config.get("tnorm_wfs"),
-        hidden_dim=config.get("atom_hidden", config.get("hidden_dim", 64)),
-        logical_dimension=config.get("logical_dimension", config.get("logical_dim", 1)),
-        use_convergence=not config.get("disable_convergence", False),
-        convergence_tol=config.get("convergence_tol", 1e-4),
-        decision_normalization=config.get("decision_normalization", "none"),
-    )
     model_config = {
+        "controller": config.get("controller", "rnn"),
         "num_iters": config.get("model_iters", 50),
         "tnorm": config.get("tnorm", "product"),
         "tnorm_wfs": config.get("tnorm_wfs"),
@@ -56,7 +47,7 @@ def instantiate_model(config: dict, device: torch.device):
         "decision_normalization": config.get("decision_normalization", "none"),
     }
     print(json.dumps(model_config, indent=2))
-    return model.to(device)
+    return NDProp(**model_config).to(device)
 
 
 def evaluate_program(

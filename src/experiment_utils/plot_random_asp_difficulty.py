@@ -14,6 +14,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Plot random ASP exact-match accuracy by difficulty.")
     parser.add_argument("plot_path", type=Path)
     parser.add_argument("summary", nargs="+", help="Triples: label success total.")
+    parser.add_argument("--title", default="NDProp random ASP accuracy by difficulty")
     args = parser.parse_args()
 
     if len(args.summary) % 3 != 0:
@@ -37,7 +38,7 @@ def main() -> None:
     ax.set_ylim(0, 1.05)
     ax.set_ylabel("Exact-match accuracy")
     ax.set_xlabel("Difficulty")
-    ax.set_title("NDProp random ASP accuracy by difficulty")
+    ax.set_title(args.title)
     ax.yaxis.set_major_formatter(ticker.PercentFormatter(1.0))
     for bar, (success, total), accuracy in zip(bars, pairs, accuracies):
         ax.text(

@@ -24,6 +24,7 @@ from ndprop import (
     resolve_clingo_command,
     train_epoch,
 )
+from ndprop.model import CONTROLLERS
 from torch.utils.data import DataLoader
 
 
@@ -67,6 +68,10 @@ def parse_args() -> argparse.Namespace:
 
     parser.add_argument("--epochs", type=int, default=100, help="Training epochs.")
     parser.add_argument("--lr", type=float, default=1e-3, help="Learning rate.")
+    parser.add_argument(
+        "--controller", choices=CONTROLLERS, default="rnn",
+        help="Decision controller architecture (rnn uses the original GRU).",
+    )
     parser.add_argument(
         "--model-iters",
         type=int,
@@ -320,6 +325,7 @@ def main() -> None:
         use_convergence=not args.disable_convergence,
         convergence_tol=args.convergence_tol,
         decision_normalization=args.decision_normalization,
+        controller=args.controller,
     ).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
 

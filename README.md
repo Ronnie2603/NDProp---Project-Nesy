@@ -124,6 +124,61 @@ bash scripts/random_asp/main.sh iteration --family n2l --run-dir runs/random_asp
 bash scripts/random_asp/main.sh analysis-cases --run-dir <run_dir> --device cuda:0
 ```
 
+### Fuzzy ASP controller benchmarks
+
+The benchmark suite reproduces the six settings recorded in `runs/`.
+
+| Benchmark | Training and validation | Test |
+| --- | --- | --- |
+| Random ASP 3-LP | Easy, Medium | Easy, Medium, Hard |
+| Graph 3-coloring, neutral encoding | Easy, Medium | Easy, Medium, Hard |
+| Graph 3-coloring, ordered-anchored encoding | Easy, Medium | Easy, Medium, Hard |
+
+| Variant | Decision controller |
+| --- | --- |
+| NDProp-LSTM | Per-atom LSTM with a hidden state and a cell state carried across iterations |
+| NDProp-GNN | Message passing from positive and negative body literals to rules, then to head atoms. Random atom embeddings break symmetries and stay fixed across the iterations of one forward pass. |
+| NDProp-GNN-RNN | The same message-passing encoder feeding a per-atom GRU with state carried across iterations |
+| NDProp-RNN | The original per-atom GRU |
+
+The variants share NDProp's fuzzy propagation, training loss, and stable-model
+accuracy metric. Each variant uses the archived training and validation
+splits and hyperparameters. Test analysis uses 50 iterations and a threshold
+of 0.5. The three new variants run by default.
+
+```bash
+python src/experiment_utils/run_fuzzy_asp.py --dry-run
+python src/experiment_utils/run_fuzzy_asp.py --device cuda:0
+```
+
+Use the repeatable `--benchmark`, `--difficulty`, and `--controller` options
+to select runs. Include `--controller rnn` alongside the new variants to
+train and evaluate the original GRU under the same seeded analysis.
+
+```bash
+python src/experiment_utils/run_fuzzy_asp.py --device cuda:0 \
+  --benchmark 3lp --difficulty easy --controller gnn-rnn
+```
+
+Each invocation creates a directory under `runs/fuzzy_asp/` with the
+checkpoints, exact-match results, and accuracy plots by test difficulty and
+iteration. Each benchmark also has a method-comparison CSV and PNG with the
+archived RNN, Random and RDProp results for matching test lists. For individual
+experiments, `src/main.py --controller {rnn,lstm,gnn,gnn-rnn}` selects the
+architecture. Evaluation and analysis read it from the saved configuration.
+
+The suite uses the local benchmark files. On a fresh checkout, generate any
+missing dataset roots with the following commands. The separate neutral
+training roots reproduce the archived Easy and Medium generator configurations.
+
+```bash
+bash scripts/random_asp/main.sh generate --family 3lp
+python scripts/graph_coloring/generate_graph.py --out benchmarks/graph_coloring_neutral_easy --ranges easy=38:41
+python scripts/graph_coloring/generate_graph.py --out benchmarks/graph_coloring_neutral_medium --ranges medium=42:45
+python scripts/graph_coloring/generate_graph.py --out benchmarks/neutral
+python scripts/graph_coloring/generate_graph.py --out benchmarks/graph_coloring_ordered_anchored --encoding ordered-anchored
+```
+
 ### Neuro-Symbolic Tasks
 
 Run one small task:
