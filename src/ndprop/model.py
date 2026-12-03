@@ -470,7 +470,11 @@ class NDProp(nn.Module):
         return_debug: bool = False,
         max_iters: Optional[int] = None,
         initial_hidden: Optional[Tensor] = None,
+        return_channels: bool = False,
     ) -> Tensor | Tuple[Tensor, Tensor] | Tuple[Tensor, dict[str, Tensor]]:
+        """Return the readout and, on request, all differentiable final channels."""
+        if return_channels and (return_iterates or return_debug):
+            raise ValueError("return_channels cannot be combined with return_iterates or return_debug")
         if num_atoms != p0.size(0):
             raise ValueError(f"num_atoms ({num_atoms}) does not match p0 size ({p0.size(0)})")
         if p0.dim() == 1:
@@ -771,4 +775,6 @@ class NDProp(nn.Module):
                 else torch.empty(0, device=probs_out.device)
             )
             return probs_out, iter_flat
+        if return_channels:
+            return probs_out, probs
         return probs_out

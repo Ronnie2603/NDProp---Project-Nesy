@@ -95,3 +95,36 @@ def closest_stable_loss(
         if targets.size(0):
             total_loss = total_loss + _closest_target_loss(pred[start:end], targets, loss_type)
     return total_loss
+
+
+def closest_stable_channel_loss(
+    pred: torch.Tensor,
+    batch,
+    loss_type: str,
+) -> torch.Tensor:
+    """Supervise the channel closest to any stable model of each program."""
+    total_loss = pred.new_tensor(0.0)
+    for start, end, targets in iter_program_targets(batch):
+        if start == end or not targets.size(0):
+            continue
+
+        candidates = pred[start:end].transpose(0, 1)
+        targets = targets.to(candidates)
+        # Bound the scoring workspace for programs with many stable models.
+        targets_per_chunk = max(1, (1 << 20) // candidates.numel())
+        with torch.no_grad():
+            scores = candidates.new_full((candidates.size(0),), float("inf"))
+            for rows in targets.split(targets_per_chunk):
+                shape = (candidates.size(0), rows.size(0), candidates.size(1))
+                per_atom = data_loss(
+                    candidates.unsqueeze(1).expand(shape),
+                    rows.unsqueeze(0).expand(shape),
+                    loss_type,
+                    reduction="none",
+                )
+                scores = torch.minimum(scores, per_atom.mean(dim=-1).amin(dim=1))
+            channel = scores.argmin().view(1)
+
+        winner = candidates.index_select(0, channel).squeeze(0)
+        total_loss = total_loss + _closest_target_loss(winner, targets, loss_type)
+    return total_loss

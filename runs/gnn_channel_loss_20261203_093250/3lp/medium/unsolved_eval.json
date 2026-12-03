@@ -1,0 +1,66 @@
+{
+  "epoch": 1000,
+  "count": 12,
+  "problems": [
+    {
+      "index": 2,
+      "label": "Program_3",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00002.lp"
+    },
+    {
+      "index": 4,
+      "label": "Program_5",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00004.lp"
+    },
+    {
+      "index": 7,
+      "label": "Program_8",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00007.lp"
+    },
+    {
+      "index": 23,
+      "label": "Program_24",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00023.lp"
+    },
+    {
+      "index": 48,
+      "label": "Program_49",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00048.lp"
+    },
+    {
+      "index": 49,
+      "label": "Program_50",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00049.lp"
+    },
+    {
+      "index": 64,
+      "label": "Program_65",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00064.lp"
+    },
+    {
+      "index": 66,
+      "label": "Program_67",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00066.lp"
+    },
+    {
+      "index": 72,
+      "label": "Program_73",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00072.lp"
+    },
+    {
+      "index": 82,
+      "label": "Program_83",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00082.lp"
+    },
+    {
+      "index": 88,
+      "label": "Program_89",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00088.lp"
+    },
+    {
+      "index": 90,
+      "label": "Program_91",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_medium/val_medium_00090.lp"
+    }
+  ]
+}

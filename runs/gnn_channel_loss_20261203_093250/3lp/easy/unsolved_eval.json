@@ -1,0 +1,11 @@
+{
+  "epoch": 1000,
+  "count": 1,
+  "problems": [
+    {
+      "index": 68,
+      "label": "Program_69",
+      "source_path": "/home/cryptid/Projects/NDProp/benchmarks/3lp/val_easy/val_easy_00068.lp"
+    }
+  ]
+}
