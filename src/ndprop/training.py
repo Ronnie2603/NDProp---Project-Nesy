@@ -5,7 +5,7 @@ import torch
 from torch_geometric.loader import DataLoader
 
 from .data import packed_stable_model_keys
-from .losses import closest_stable_loss, iter_program_targets
+from .losses import closest_stable_channel_loss, closest_stable_loss, iter_program_targets
 from .model import NDProp
 
 
@@ -38,6 +38,26 @@ def _stable_matches(binary_prediction: torch.Tensor, batch) -> List[bool]:
     ]
 
 
+def _predict_with_loss(model: NDProp, batch, loss_type: str) -> Tuple[torch.Tensor, torch.Tensor]:
+    use_channel_loss = model.logical_dimension > 1
+    result = model(
+        batch.p0,
+        batch.edge_pos,
+        batch.edge_neg,
+        batch.head_edge,
+        int(batch.num_atoms.item()),
+        int(batch.num_rules.item()),
+        atom_ptr=batch.atom_ptr,
+        fact_mask=batch.fact_mask,
+        fact_values=batch.fact_values,
+        return_channels=use_channel_loss,
+    )
+    if use_channel_loss:
+        prediction, channels = result
+        return prediction, closest_stable_channel_loss(channels, batch, loss_type)
+    return result, closest_stable_loss(result, batch, loss_type)
+
+
 def train_epoch(
     model: NDProp,
     loader: DataLoader,
@@ -53,24 +73,7 @@ def train_epoch(
         batch = batch.to(device)
         optimizer.zero_grad()
 
-        num_atoms = int(batch.num_atoms.item())
-        num_rules = int(batch.num_rules.item())
-        pred = model(
-            batch.p0,
-            batch.edge_pos,
-            batch.edge_neg,
-            batch.head_edge,
-            num_atoms,
-            num_rules,
-            atom_ptr=batch.atom_ptr,
-            fact_mask=batch.fact_mask,
-            fact_values=batch.fact_values,
-        )
-        loss = closest_stable_loss(pred, batch, loss_type)
-        # eps = 1e-8
-        # loss = -(pred * torch.log(pred + eps) +
-        #         (1 - pred) * torch.log(1 - pred + eps)).mean()
-        # loss = loss + (pred * (1 - pred)). mean()  # encourage predictions to be close to 0 or 1
+        pred, loss = _predict_with_loss(model, batch, loss_type)
         if loss.requires_grad and any(p.requires_grad for p in model.parameters()):
             loss.backward()
             optimizer.step()
@@ -100,24 +103,7 @@ def evaluate(
     total = 0
     for batch in loader:
         batch = batch.to(device)
-        num_atoms = int(batch.num_atoms.item())
-        num_rules = int(batch.num_rules.item())
-        pred = model(
-            batch.p0,
-            batch.edge_pos,
-            batch.edge_neg,
-            batch.head_edge,
-            num_atoms,
-            num_rules,
-            atom_ptr=batch.atom_ptr,
-            fact_mask=batch.fact_mask,
-            fact_values=batch.fact_values,
-        )
-        # eps = 1e-8
-        # batch_loss = -(pred * torch.log(pred + eps) +
-        #         (1 - pred) * torch.log(1 - pred + eps)).mean()
-        batch_loss = closest_stable_loss(pred, batch, loss_type)
-        # batch_loss = batch_loss + (pred * (1 - pred)). mean()  # encourage predictions to be close to 0 or 1
+        pred, batch_loss = _predict_with_loss(model, batch, loss_type)
         total_loss += batch_loss.item()
         projected = _project_atoms(pred)
         matches = _stable_matches(projected >= threshold, batch)
